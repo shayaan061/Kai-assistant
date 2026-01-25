@@ -1,2 +1,8 @@
 /.env
 /test_api.http
+/backend/.env
+/backend/db.sqlite3
+__pycache__/
+
+/macos/.build/
+/macos/dist/
