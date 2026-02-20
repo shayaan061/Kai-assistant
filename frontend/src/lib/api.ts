@@ -1,17 +1,45 @@
-import axios from "axios";
+export type ChatMessage = {
+  role: "user" | "assistant";
+  content: string;
+  launchApp?: string;
+};
 
-const BASE = process.env.NEXT_PUBLIC_BACKEND_URL || "http://127.0.0.1:8000";
+export type Conversation = {
+  conversation_id: number;
+  title: string;
+  messages: ChatMessage[];
+};
 
-export async function sendChatMessage(message: string): Promise<string> {
-  const res = await axios.post(`${BASE}/api/chat/`, { message }, { timeout: 20000 });
-  // backend returns { reply: "..." } for chat
-  if (res.data?.reply) return res.data.reply;
-  // handle other shapes gracefully
-  return JSON.stringify(res.data);
+export class ApiError extends Error {
+  constructor(message: string, readonly status: number) {
+    super(message);
+    this.name = "ApiError";
+  }
 }
 
-export async function parseRequest(message: string): Promise<any> {
-  const res = await axios.post(`${BASE}/api/parse-request/`, { message }, { timeout: 20000 });
-  // backend returns { parsed: {...} }
-  return res.data?.parsed ?? res.data;
+export async function requestJson<T>(url: string, options?: RequestInit): Promise<T> {
+  const response = await fetch(url, options);
+  const data = await response.json().catch(() => null);
+  if (!response.ok || data === null) {
+    const message = typeof data?.error === "string"
+      ? data.error
+      : "The request could not be completed. Try again.";
+    throw new ApiError(message, response.status);
+  }
+  return data;
 }
+
+export function postJson<T>(url: string, body: unknown): Promise<T> {
+  return requestJson<T>(url, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  });
+}
+
+export type MemoryState = {
+  enabled: boolean;
+  preferredName: string;
+  shareWithCloud: boolean;
+  notes: { id: number; text: string }[];
+};
