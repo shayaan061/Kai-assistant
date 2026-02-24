@@ -1,16 +1,14 @@
-import { getToken } from "next-auth/jwt";
+import type { NextRequest } from "next/server";
+import { isSameOrigin } from "@/lib/auth";
+import { calendarEvents, googleRequest, isGoogleEventId } from "@/lib/google";
 
-export async function POST(req: Request) {
-  const token = await getToken({ req: req as any });
-  if (!token?.accessToken)
-    return new Response("Unauthorized", { status: 401 });
+export async function POST(req: NextRequest) {
+  if (!isSameOrigin(req)) return new Response(null, { status: 403 });
 
-  const { eventId } = await req.json();
-
-  const res = await fetch(
-    `https://www.googleapis.com/calendar/v3/calendars/primary/events/${eventId}`,
-    { method: "DELETE", headers: { Authorization: `Bearer ${token.accessToken}` } }
-  );
-
-  return new Response(JSON.stringify({ success: true }));
+  const body = await req.json().catch(() => null);
+  const eventId = body?.eventId;
+  if (!isGoogleEventId(eventId)) {
+    return Response.json({ error: "A valid event ID is required." }, { status: 400 });
+  }
+  return googleRequest(req, `${calendarEvents}/${eventId}`, { method: "DELETE" });
 }
