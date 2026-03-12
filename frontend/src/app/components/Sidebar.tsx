@@ -1,145 +1,89 @@
 "use client";
 
-import { useEffect, useState } from "react";
-import { signIn, signOut, useSession } from "next-auth/react";
+import KaiLogo from "@/app/components/KaiLogo";
+import Link from "next/link";
+import { signOut, useSession } from "next-auth/react";
+import { Ellipsis, LogIn, LogOut, MessageSquare, PanelLeftClose, SquarePen } from "lucide-react";
+import type { Conversation } from "@/lib/api";
 
-interface Message {
-  role: string;
-  content: string;
-  timestamp: string;
-}
-
-interface Conversation {
-  conversation_id: number;
-  title: string;
-  messages: Message[];
-}
+type SidebarProps = {
+  conversations: Conversation[];
+  selected: number | null;
+  signedIn: boolean;
+  historyError: string;
+  open: boolean;
+  onClose: () => void;
+  onChatOptions: (conversation: Conversation) => void;
+  onSelectConversation: (id: number | null) => void;
+};
 
 export default function Sidebar({
-  userId,
-  onSelectConversation,
-  onNewConversation, // ✅ added
-}: {
-  userId: string | null;
-  onSelectConversation: (conv: Conversation) => void;
-  onNewConversation: (conversationId: number) => void; // ✅ added
-}) {
-  const [conversations, setConversations] = useState<Conversation[]>([]);
-  const [menuOpen, setMenuOpen] = useState(false);
+  conversations, selected, signedIn, historyError, open, onClose, onSelectConversation, onChatOptions,
+}: SidebarProps) {
   const { data: session } = useSession();
-
-  // Fetch history
-  useEffect(() => {
-    async function fetchHistory() {
-      if (!userId) return;
-      try {
-        const res = await fetch(
-          `http://127.0.0.1:8000/api/history/${userId}/`
-        );
-        const data = await res.json();
-        setConversations(data);
-      } catch (err) {
-        console.error("Error fetching history:", err);
-      }
-    }
-    fetchHistory();
-  }, [userId]);
-
-  // Start a new conversation
-  const handleNewChat = async () => {
-    if (!userId) return;
-    try {
-      const res = await fetch(`http://127.0.0.1:8000/api/chat/`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          user_id: userId,
-          message: " ", // 👈 send empty/placeholder message
-        }),
-      });
-      const data = await res.json();
-
-      // ✅ refresh conversations
-      setConversations((prev) => [
-        { conversation_id: data.conversation_id, title: "New Chat", messages: [] },
-        ...prev,
-      ]);
-
-      // ✅ notify parent
-      onNewConversation(data.conversation_id);
-    } catch (err) {
-      console.error("Error creating new chat:", err);
-    }
-  };
+  const name = session?.user.name || session?.user.email || "Local account";
 
   return (
-    <aside className="w-64 bg-gray-900 text-white border-r border-gray-700 flex flex-col">
-      {/* Header */}
-      <div className="p-4 flex justify-between items-center border-b border-gray-700">
-        <h2 className="text-lg font-bold">Conversations</h2>
-        {session && (
-          <button
-            onClick={handleNewChat}
-            className="bg-cyan-500 px-2 py-1 text-sm font-semibold text-black rounded hover:bg-cyan-600"
-          >
-            + New
+    <aside id="kai-sidebar" className="kai-sidebar" data-open={open} aria-label="Chat sidebar">
+      <div className="kai-sidebar-top">
+        <div className="kai-brand">
+          <KaiLogo />
+          <span>Kai</span>
+          <button type="button" className="kai-icon-button kai-sidebar-close" onClick={onClose} aria-label="Close sidebar">
+            <PanelLeftClose size={18} aria-hidden="true" />
+          </button>
+        </div>
+        {signedIn && (
+          <button type="button" className="kai-new-chat" onClick={() => onSelectConversation(null)}>
+            <SquarePen size={17} aria-hidden="true" />
+            <span>New chat</span>
           </button>
         )}
       </div>
-
-      {/* Conversation List */}
-      <div className="flex-1 overflow-y-auto">
-        {conversations.length > 0 ? (
-          conversations.map((conv) => (
-            <button
-              key={conv.conversation_id}
-              onClick={() => onSelectConversation(conv)}
-              className="w-full text-left px-4 py-2 hover:bg-gray-800 border-b border-gray-700"
-            >
-              {conv.title}
-            </button>
-          ))
-        ) : (
-          <p className="p-4 text-gray-400">No conversations yet</p>
-        )}
-      </div>
-
-      {/* User Section */}
-      <div className="relative border-t border-gray-700">
-        {!session ? (
-          <button
-            onClick={() => signIn("google")}
-            className="w-full px-4 py-3 text-center bg-cyan-500 text-black font-semibold hover:bg-cyan-600"
-          >
-            Login
-          </button>
-        ) : (
+      {signedIn && (
+        <nav className="kai-history" aria-label="Recent chats">
+          <h2>Recent chats</h2>
+          {conversations.map((conversation) => (
+            <div className="kai-history-row" key={conversation.conversation_id} data-current={selected === conversation.conversation_id}>
+              <button
+                type="button" className="kai-history-item"
+                aria-current={selected === conversation.conversation_id || undefined}
+                onClick={() => onSelectConversation(conversation.conversation_id)}
+                title={conversation.title}
+              >
+                <MessageSquare size={16} aria-hidden="true" />
+                <span>{conversation.title}</span>
+              </button>
+              <button
+                type="button" className="kai-icon-button kai-chat-options"
+                aria-label={`Options for ${conversation.title}`}
+                onClick={() => onChatOptions(conversation)}
+              >
+                <Ellipsis size={17} aria-hidden="true" />
+              </button>
+            </div>
+          ))}
+          {historyError ? (
+            <p role="alert" className="kai-error">{historyError}</p>
+          ) : conversations.length === 0 && <p className="kai-muted">No conversations yet</p>}
+        </nav>
+      )}
+      <div className="kai-account">
+        {signedIn ? (
           <>
-            <button
-              onClick={() => setMenuOpen((prev) => !prev)}
-              className="w-full text-left px-4 py-3 hover:bg-gray-800 flex justify-between items-center"
-            >
-              <span>{session.user?.name || session.user?.email}</span>
-              <span className="text-gray-400">▼</span>
-            </button>
-
-            {menuOpen && (
-              <div className="absolute bottom-12 left-0 w-full bg-gray-800 border border-gray-700 rounded shadow-lg">
-                <button className="block w-full text-left px-4 py-2 hover:bg-gray-700">
-                  Settings
-                </button>
-                <button className="block w-full text-left px-4 py-2 hover:bg-gray-700">
-                  Help Center
-                </button>
-                <button
-                  onClick={() => signOut()}
-                  className="block w-full text-left px-4 py-2 text-red-400 hover:bg-gray-700"
-                >
-                  Logout
-                </button>
-              </div>
+            <span className="kai-avatar" aria-hidden="true">{name.slice(0, 1).toUpperCase()}</span>
+            <span className="kai-account-name">{name}</span>
+            {session?.user.localAccount && (
+              <Link href="/auth/signin" className="kai-icon-button" title="Switch to Google sign-in" aria-label="Switch to Google sign-in">
+                <LogIn size={16} aria-hidden="true" />
+              </Link>
             )}
+            <button type="button" onClick={() => signOut()} className="kai-icon-button" title="Sign out" aria-label="Sign out">
+              <LogOut size={17} aria-hidden="true" />
+            </button>
           </>
+        ) : (
+          <Link href="/auth/signin" className="kai-primary kai-signin-link">Sign in</Link>
         )}
       </div>
     </aside>

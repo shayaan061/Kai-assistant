@@ -1,223 +1,204 @@
 "use client";
 
-import { useEffect, useState, useRef } from "react";
-import Message from "./Message";
+import KaiLogo from "@/app/components/KaiLogo";
+import { useEffect, useRef, useState, type FormEvent } from "react";
+import { ArrowUp, BookOpen, Brain, PencilLine } from "lucide-react";
 import * as chrono from "chrono-node";
+import { composeRequest, type ComposeRequest } from "@/lib/message-draft";
+import { appLaunchRequest } from "@/lib/launcher";
+import { calendarRequest, contactName, eventDate, eventTime, type CalendarPage, type ContactPage } from "@/lib/google-data";
+import { ApiError, postJson, requestJson, type ChatMessage, type Conversation, type MemoryState } from "@/lib/api";
+import Message from "./Message";
 
-interface MessageType {
-  role: "user" | "assistant";
-  content: string;
-}
-
-interface Conversation {
+type ChatReply = {
   conversation_id: number;
-  messages: MessageType[];
   title: string;
-}
+  reply: string;
+};
 
-interface ChatBoxProps {
-  conversation: Conversation | null;
-  userId: string;
-  onNewConversation?: (conversationId: number) => void;
-}
+type ChatBoxProps = {
+  conversation?: Conversation;
+  model: string;
+  modelReady: boolean;
+  onMemoryChange: (state: MemoryState) => void;
+  onCompose: (draft: ComposeRequest) => void;
+  onSave: (conversation: Conversation) => void;
+};
 
-export default function ChatBox({
-  conversation,
-  userId,
-  onNewConversation,
-}: ChatBoxProps) {
-  const [messages, setMessages] = useState<MessageType[]>([]);
+export default function ChatBox({ conversation, model, modelReady, onMemoryChange, onCompose, onSave }: ChatBoxProps) {
+  const [messages, setMessages] = useState<ChatMessage[]>(conversation?.messages ?? []);
+  const [savedConversation, setSavedConversation] = useState(conversation);
   const [message, setMessage] = useState("");
   const [loading, setLoading] = useState(false);
-  const [currentConversationId, setCurrentConversationId] =
-    useState<number | null>(null);
+  const [error, setError] = useState("");
+  const sending = useRef(false);
+  const transcript = useRef<HTMLDivElement>(null);
+  const composer = useRef<HTMLTextAreaElement>(null);
 
-  const bottomRef = useRef<HTMLDivElement>(null);
-
-  // Load selected conversation
   useEffect(() => {
-    if (conversation) {
-      setMessages(conversation.messages);
-      setCurrentConversationId(conversation.conversation_id);
-    } else {
-      setMessages([]);
-      setCurrentConversationId(null);
-    }
-  }, [conversation]);
-
-  // Auto-scroll
-  useEffect(() => {
-    bottomRef.current?.scrollIntoView({ behavior: "smooth" });
+    if (transcript.current) transcript.current.scrollTop = transcript.current.scrollHeight;
   }, [messages, loading]);
 
-  // Format assistant reply
-  function sendAIResponse(text: string) {
-    setMessages((prev) => [...prev, { role: "assistant", content: text }]);
-  }
+  async function sendMessage(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const text = message.trim();
+    if (!text || sending.current) return;
+    const draft = composeRequest(text);
+    if (draft) {
+      setError("");
+      setMessage("");
+      onCompose(draft);
+      return;
+    }
+    const calendarIntent = calendarRequest(text);
+    const launchApp = appLaunchRequest(text);
+    if (!modelReady && !calendarIntent && !launchApp) return;
 
-  // Detect "Call <number> and ask ..." pattern
-  function detectCallWithMessage(text: string) {
-    const callRegex = /call\s+(\d{7,15})(.*)/i;
-    const match = text.match(callRegex);
-
-    if (!match) return null;
-
-    return {
-      phone: match[1],
-      message: match[2]?.trim() || null,
-    };
-  }
-
-  // Normal call: "call 9136182311"
-  function detectSimpleCall(text: string) {
-    const callRegex = /call\s+(\d{7,15})/i;
-    const match = text.match(callRegex);
-    return match ? match[1] : null;
-  }
-
-  // Detect calendar scheduling
-  function extractCalendarIntent(text: string) {
-    if (!text.toLowerCase().includes("schedule")) return null;
-
-    const parsed = chrono.parse(text);
-    if (!parsed.length) return null;
-
-    const start = parsed[0].start?.date();
-    const end = new Date(start.getTime() + 60 * 60 * 1000);
-
-    return { summary: text, start, end };
-  }
-
-  // MAIN HANDLER
-  const sendMessage = async () => {
-    if (!message.trim() || !userId) return;
-
-    const userMessage = message.trim();
-    setMessages((prev) => [...prev, { role: "user", content: userMessage }]);
-    setMessage("");
+    sending.current = true;
     setLoading(true);
+    setError("");
+    setMessage("");
+    const userMessage: ChatMessage = { role: "user", content: text };
+    setMessages((previous) => [...previous, userMessage]);
 
-    // ----------------------------------------
-    // 🔥 Case 1: Call with message
-    // "Call 9136182311 and ask him to join meeting"
-    // ----------------------------------------
-    const callIntent = detectCallWithMessage(userMessage);
-    if (callIntent) {
-      const { phone, message: askMessage } = callIntent;
-
-      await fetch("http://127.0.0.1:8000/api/start-call/", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          phone,
-          name: askMessage ? askMessage : phone,
-        }),
-      });
-
-      sendAIResponse(`📞 Calling ${phone} and saying: "${askMessage}"`);
-      setLoading(false);
-      return;
-    }
-
-    // ----------------------------------------
-    // 🔥 Case 2: Simple Call → "call 9136182311"
-    // ----------------------------------------
-    const simpleCall = detectSimpleCall(userMessage);
-    if (simpleCall) {
-      await fetch("http://127.0.0.1:8000/api/start-call/", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          phone: simpleCall,
-          name: simpleCall,
-        }),
-      });
-
-      sendAIResponse(`📞 Calling ${simpleCall}...`);
-      setLoading(false);
-      return;
-    }
-
-    // ----------------------------------------
-    // 🔥 Case 3: Schedule event
-    // ----------------------------------------
-    const calendarIntent = extractCalendarIntent(userMessage);
-    if (calendarIntent) {
-      const res = await fetch("/api/calendar/create", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          summary: calendarIntent.summary,
-          start: calendarIntent.start.toISOString(),
-          end: calendarIntent.end.toISOString(),
-        }),
-      });
-
-      const data = await res.json();
-      sendAIResponse(`📅 Event created: ${data.summary}`);
-      setLoading(false);
-      return;
-    }
-
-    // ----------------------------------------
-    // 🔥 Case 4: Normal ChatGPT message
-    // ----------------------------------------
     try {
-      const res = await fetch("http://127.0.0.1:8000/api/chat/", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          user_id: userId,
-          conversation_id: currentConversationId,
-          message: userMessage,
-        }),
-      });
-
-      const data = await res.json();
-
-      if (!currentConversationId && data.conversation_id) {
-        setCurrentConversationId(data.conversation_id);
-        onNewConversation?.(data.conversation_id);
+      let reply: string;
+      const contact = /^(?:find|search for|look up)\s+(?:my\s+)?contacts?\s+(.+)$/i.exec(text);
+      const contactIn = /^(?:find|search for|look up)\s+(.+?)\s+in\s+(?:my\s+)?contacts[.!?]?$/i.exec(text);
+      const remember = /^remember that\s+([\s\S]+)$/i.exec(text);
+      if (launchApp) {
+        setMessages((previous) => [...previous, {
+          role: "assistant", content: "Use the button below to open the app on your Mac.", launchApp,
+        }]);
+        return;
       }
-
-      sendAIResponse(data.reply);
-    } catch {
-      sendAIResponse("⚠️ Backend error");
+      const contactQuery = (contact?.[1] ?? contactIn?.[1])?.trim();
+      if (contactQuery) {
+        const contacts = await requestJson<ContactPage>(`/api/contacts?${new URLSearchParams({ query: contactQuery })}`);
+        reply = contacts.connections?.length
+          ? contacts.connections.slice(0, 8).map((item) => {
+            const details = [item.emailAddresses?.[0]?.value, item.phoneNumbers?.[0]?.value].filter(Boolean);
+            return [contactName(item), ...details].join(" · ");
+          }).join("\n\n")
+          : "No Google Contacts match that search.";
+      } else if (calendarIntent) {
+        try {
+          const calendar = await requestJson<CalendarPage>("/api/calendar/list");
+          reply = calendarIntent === "access"
+            ? "Yes, I can access your connected Google Calendar."
+            : calendar.items?.length
+              ? calendar.items.slice(0, 8).map((event) =>
+                [event.summary || "Untitled event", eventDate(event)?.toLocaleDateString(), eventTime(event)].filter(Boolean).join(" · "),
+              ).join("\n\n")
+              : "You have no upcoming events on your Google Calendar.";
+        } catch (failure) {
+          if (!(failure instanceof ApiError) || ![401, 403].includes(failure.status)) throw failure;
+          reply = "I need a Google connection with Calendar access. [Open Calendar in Kai](/?integration=calendar) to connect or reconnect Google.";
+        }
+      } else if (remember) {
+        onMemoryChange(await postJson<MemoryState>("/api/kai/memory", {
+          action: "save", text: remember[1],
+        }));
+        reply = "Saved to memory.";
+      } else if (/^call\s+\+?\d/i.test(text)) {
+        const match = /^call\s+(\+?\d[\d\s()-]*\d)$/i.exec(text);
+        if (!match) throw new Error("To place a call, enter Call followed by the phone number.");
+        const result = await postJson<{ phone: string }>("/api/kai/start-call", { phone: match[1] });
+        reply = `Call started to ${result.phone}.`;
+      } else if (/^schedule\b/i.test(text)) {
+        const parsed = chrono.parse(text, new Date(), { forwardDate: true })[0];
+        if (!parsed) throw new Error("Include the date and time for the event.");
+        const start = parsed.start.date();
+        const end = parsed.end?.date() ?? new Date(start.getTime() + 60 * 60 * 1000);
+        const result = await postJson<{ summary: string }>("/api/calendar/create", {
+          summary: text, start: start.toISOString(), end: end.toISOString(),
+        });
+        reply = `Event created: ${result.summary}`;
+      } else {
+        const result = await postJson<ChatReply>("/api/kai/chat", {
+          message: text, model: model || undefined, conversation_id: savedConversation?.conversation_id ?? null,
+        });
+        reply = result.reply;
+        const saved: Conversation = {
+          conversation_id: result.conversation_id,
+          title: result.title,
+          messages: [
+            ...(savedConversation?.messages ?? []),
+            userMessage,
+            { role: "assistant", content: reply },
+          ],
+        };
+        setSavedConversation(saved);
+        onSave(saved);
+      }
+      setMessages((previous) => [...previous, { role: "assistant", content: reply }]);
+    } catch (failure) {
+      setError(failure instanceof Error ? failure.message : "The request could not be completed.");
+      setMessages((previous) => previous.filter((item) => item !== userMessage));
+      setMessage((current) => current || text);
+    } finally {
+      sending.current = false;
+      setLoading(false);
     }
-
-    setLoading(false);
-  };
+  }
 
   return (
-    <div className="flex-1 flex flex-col p-4 overflow-hidden">
-      {/* Messages */}
-      <div className="flex-1 overflow-y-auto space-y-2 mb-4 pr-2 custom-scrollbar">
-        {messages.map((m, i) => (
-          <Message key={i} role={m.role} text={m.content} />
-        ))}
-
-        {loading && <Message role="assistant" text="Kai is thinking..." />}
-
-        <div ref={bottomRef} />
+    <section className="kai-chat">
+      <div className="kai-scroll" ref={transcript}>
+        {!messages.length ? (
+          <div className="kai-welcome">
+            <KaiLogo size="large" />
+            <h2>What’s on your mind?</h2>
+            <p>Start a conversation or tell Kai something to remember.</p>
+            <div className="kai-starters">
+              {[
+                { name: "Explain an idea", icon: BookOpen, prompt: "Help me understand " },
+                { name: "Write a draft", icon: PencilLine, prompt: "Help me write " },
+                { name: "Save a memory", icon: Brain, prompt: "Remember that " },
+              ].map(({ name, icon: Icon, prompt }) => (
+                <button type="button" key={name} onClick={() => { setMessage(prompt); composer.current?.focus(); }}>
+                  <Icon size={19} aria-hidden="true" />
+                  <span>{name}</span>
+                </button>
+              ))}
+            </div>
+          </div>
+        ) : (
+          <div className="kai-transcript" aria-live="polite">
+            {messages.map((item, index) => (
+              <Message key={index} role={item.role} text={item.content} launchApp={item.launchApp} />
+            ))}
+            {loading && <p className="kai-thinking" role="status"><span />Kai is thinking…</p>}
+          </div>
+        )}
       </div>
-
-      {/* Input */}
-      <div className="flex gap-2">
-        <input
-          value={message}
-          onChange={(e) => setMessage(e.target.value)}
-          onKeyDown={(e) => e.key === "Enter" && sendMessage()}
-          className="flex-1 p-2 rounded bg-gray-800 border border-gray-600 focus:outline-none"
-          placeholder="Type your message..."
-        />
-        <button
-          onClick={sendMessage}
-          disabled={loading}
-          className="bg-cyan-500 hover:bg-cyan-600 text-black px-4 py-2 rounded"
-        >
-          Send
-        </button>
+      <div className="kai-composer-wrap">
+        {error && <p role="alert" className="kai-error">{error}</p>}
+        {modelReady && !model.startsWith("ollama:") && (
+          <p className="kai-composer-hint">Check Models for where this chat is processed.</p>
+        )}
+        <form className="kai-composer" onSubmit={sendMessage}>
+          <textarea
+            ref={composer}
+            aria-label="Message"
+            rows={1}
+            maxLength={12000}
+            value={message}
+            onChange={(event) => setMessage(event.target.value)}
+            onKeyDown={(event) => {
+              if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) {
+                event.preventDefault();
+                event.currentTarget.form?.requestSubmit();
+              }
+            }}
+            placeholder="Message Kai…"
+          />
+          <button type="submit" className="kai-send" aria-label="Send message" disabled={loading || !message.trim() || (!modelReady && !composeRequest(message) && !calendarRequest(message.trim()) && !appLaunchRequest(message.trim()))}>
+            <ArrowUp size={20} strokeWidth={2.4} aria-hidden="true" />
+          </button>
+        </form>
+        <p className="kai-composer-hint">Enter to send <span>·</span> Shift + Enter for a new line</p>
       </div>
-    </div>
+    </section>
   );
 }

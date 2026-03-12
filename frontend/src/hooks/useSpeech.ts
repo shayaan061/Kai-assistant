@@ -1,16 +1,31 @@
 import { useEffect, useRef, useState } from "react";
 
+type BrowserRecognizer = {
+  lang: string;
+  interimResults: boolean;
+  maxAlternatives: number;
+  onresult: (event: { results: ArrayLike<ArrayLike<{ transcript: string }>> }) => void;
+  onend: () => void;
+  start: () => void;
+  stop: () => void;
+};
+
+type SpeechWindow = Window & {
+  SpeechRecognition?: new () => BrowserRecognizer;
+  webkitSpeechRecognition?: new () => BrowserRecognizer;
+};
+
 type Props = {
   onResult?: (text: string) => void;
 };
 
 export default function useSpeech({ onResult }: Props = {}) {
   const [listening, setListening] = useState(false);
-  const recognitionRef = useRef<any>(null);
+  const recognitionRef = useRef<BrowserRecognizer | null>(null);
 
   useEffect(() => {
-    // @ts-ignore - webkitSpeechRecognition for Chrome
-    const SpeechRecognition = (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition;
+    const browser = window as SpeechWindow;
+    const SpeechRecognition = browser.SpeechRecognition ?? browser.webkitSpeechRecognition;
     if (!SpeechRecognition) return;
 
     const recog = new SpeechRecognition();
@@ -18,7 +33,7 @@ export default function useSpeech({ onResult }: Props = {}) {
     recog.interimResults = false;
     recog.maxAlternatives = 1;
 
-    recog.onresult = (event: any) => {
+    recog.onresult = (event) => {
       const transcript = event.results[0][0].transcript;
       onResult?.(transcript);
     };
@@ -28,7 +43,10 @@ export default function useSpeech({ onResult }: Props = {}) {
     };
 
     recognitionRef.current = recog;
-    return () => recog.stop();
+    return () => {
+      recognitionRef.current = null;
+      recog.stop();
+    };
   }, [onResult]);
 
   const startListening = () => {
