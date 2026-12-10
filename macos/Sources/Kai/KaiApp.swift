@@ -1,5 +1,6 @@
 import AppKit
 import SwiftUI
+@preconcurrency import UserNotifications
 
 @main
 struct KaiApp: App {
@@ -9,12 +10,17 @@ struct KaiApp: App {
         Window("Kai", id: "kai") {
             KaiWindow(store: delegate.store, onOpenMainWindow: delegate.setMainWindowAction)
                 .frame(minWidth: 750, minHeight: 520)
-                .tint(KaiStyle.accent)
+                .environment(\.kaiPalette, delegate.appearance.palette)
+                .tint(delegate.appearance.palette.accent)
+                .preferredColorScheme(delegate.appearance.palette.scheme)
+        }
+        Settings {
+            ThemeSettings(appearance: delegate.appearance)
         }
         .defaultSize(width: 1090, height: 730)
         .commands {
             CommandGroup(after: .windowArrangement) {
-                Button("Quick Chat", action: delegate.toggleQuickChat)
+                Button("Kai Controls", action: delegate.toggleQuickChat)
                     .keyboardShortcut("k", modifiers: [.command, .shift])
             }
         }
@@ -22,15 +28,25 @@ struct KaiApp: App {
 }
 
 @MainActor
-final class KaiDelegate: NSObject, NSApplicationDelegate {
+final class KaiDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCenterDelegate {
     let store = Workspace()
+    let appearance = KaiAppearance()
     private let quickAccess = QuickAccess()
 
+    func applicationWillFinishLaunching(_ notification: Notification) {
+        UNUserNotificationCenter.current().delegate = self
+    }
+
     func applicationDidFinishLaunching(_ notification: Notification) {
-        quickAccess.install(store: store)
+        quickAccess.install(store: store, appearance: appearance)
     }
 
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }
+
+    nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter,
+                                            willPresent notification: UNNotification) async -> UNNotificationPresentationOptions {
+        [.banner, .list, .sound]
+    }
 
     func setMainWindowAction(_ action: @escaping () -> Void) {
         quickAccess.openMainWindow = action
@@ -39,14 +55,6 @@ final class KaiDelegate: NSObject, NSApplicationDelegate {
     func toggleQuickChat() {
         quickAccess.toggle()
     }
-}
-
-enum KaiStyle {
-    static let accent = Color(red: 0.37, green: 0.30, blue: 0.83)
-    static let gradient = LinearGradient(
-        colors: [Color(red: 0.56, green: 0.49, blue: 0.95), accent],
-        startPoint: .topLeading, endPoint: .bottomTrailing
-    )
 }
 
 struct KaiMark: View {
@@ -102,6 +110,7 @@ struct KaiWindow: View {
     @FocusState private var focusComposer: Bool
     @Environment(\.openURL) private var openURL
     @Environment(\.openWindow) private var openWindow
+    @Environment(\.kaiPalette) private var palette
     @State private var offlineUnlock = false
 
     var body: some View {
@@ -112,7 +121,7 @@ struct KaiWindow: View {
                 locked
             }
         }
-        .background(Color(nsColor: .windowBackgroundColor))
+        .background(palette.background)
         .onAppear { onOpenMainWindow { openWindow(id: "kai") } }
         .onOpenURL { url in
             guard let name = AppLauncher.name(from: url) else { return }
@@ -120,6 +129,11 @@ struct KaiWindow: View {
                 launchApp(target)
             } else {
                 store.errorMessage = "No installed app named \(name) was found."
+            }
+        }
+        .sheet(item: $store.appleCalendarDraft) { draft in
+            AppleCalendarEditor(draft: draft) { title in
+                store.messages.append(ChatMessage(role: .assistant, content: "Added \(title) to Apple Calendar."))
             }
         }
         .sheet(item: $utility) { sheet in
@@ -201,7 +215,7 @@ struct KaiWindow: View {
                 }
                 composer
             }
-            .background(Color(nsColor: .textBackgroundColor))
+            .background(palette.background)
             .navigationTitle(store.title)
             .navigationSubtitle("Kai")
             .toolbar {
@@ -220,6 +234,7 @@ struct KaiWindow: View {
                     Link(destination: KaiClient.origin) {
                         Label("Open Web Integrations", systemImage: "safari")
                     }
+                    SettingsLink { Label("Theme", systemImage: "paintpalette") }
                     Button("Lock Kai", systemImage: "lock") { Task { await store.lock() } }
                 }
             }
@@ -345,7 +360,7 @@ struct KaiWindow: View {
             focusComposer = true
         } label: {
             VStack(alignment: .leading, spacing: 8) {
-                Image(systemName: icon).font(.title3).foregroundStyle(KaiStyle.accent)
+                Image(systemName: icon).font(.title3).foregroundStyle(palette.accent)
                 Text(title).font(.callout.weight(.medium))
             }
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -372,7 +387,7 @@ struct KaiWindow: View {
                             .textSelection(.enabled)
                             .padding(.horizontal, 14)
                             .padding(.vertical, 10)
-                            .background(KaiStyle.accent.opacity(0.12), in: RoundedRectangle(cornerRadius: 16))
+                            .background(palette.accent.opacity(0.12), in: RoundedRectangle(cornerRadius: 16))
                             .frame(maxWidth: .infinity, alignment: .trailing)
                             .padding(.leading, 44)
                     }

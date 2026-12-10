@@ -27,6 +27,14 @@
     </array>
     <key>LSMinimumSystemVersion</key>
     <string>15.0</string>
+    <key>NSCalendarsWriteOnlyAccessUsageDescription</key>
+    <string>Kai saves the events you approve to your default calendar in Apple Calendar.</string>
+    <key>NSCalendarsFullAccessUsageDescription</key>
+    <string>Kai reads today’s calendar events for your daily briefing.</string>
+    <key>NSRemindersFullAccessUsageDescription</key>
+    <string>Kai reads due tasks from Apple Reminders for your daily briefing.</string>
+    <key>NSAppleEventsUsageDescription</key>
+    <string>Kai reads the current title and controls playback in the player you choose in Now Playing.</string>
     <key>NSAppTransportSecurity</key>
     <dict>
         <key>NSAllowsLocalNetworking</key>

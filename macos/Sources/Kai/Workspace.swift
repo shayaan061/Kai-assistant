@@ -5,6 +5,7 @@ import Observation
 final class Workspace {
     private let client = KaiClient()
     private let defaults = UserDefaults.standard
+    let agenda = KaiAgenda()
 
     var unlocked = false
     var googleAttempt: DesktopSignIn?
@@ -21,6 +22,7 @@ final class Workspace {
     var selectedModel: String = ""
     var memory: Memory?
     var connections: [ModelConnection] = []
+    var appleCalendarDraft: AppleCalendarDraft?
 
     private var selectionVersion = 0
 
@@ -31,7 +33,8 @@ final class Workspace {
     func canSend(_ input: String) -> Bool {
         let text = input.trimmingCharacters(in: .whitespacesAndNewlines)
         return unlocked && !sending && !text.isEmpty
-            && (activeModel != nil || CalendarRequest(text) != nil || AppLauncher.request(in: text) != nil)
+            && (activeModel != nil || CalendarRequest(text) != nil || AppleCalendarDraft.isRequested(by: text)
+                || AppLauncher.request(in: text) != nil || DayCommand(text) != nil)
     }
 
     func unlock(_ passphrase: String) async {
@@ -153,6 +156,7 @@ final class Workspace {
         selectionVersion += 1
         selectedID = id
         messages = conversations.first { $0.id == id }?.messages ?? []
+        appleCalendarDraft = nil
         draft = ""
     }
 
@@ -188,6 +192,19 @@ final class Workspace {
         messages.append(user)
 
         do {
+            if let command = DayCommand(text) {
+                let reply = try await agenda.reply(to: command)
+                if version == selectionVersion {
+                    messages.append(ChatMessage(role: .assistant, content: reply))
+                }
+                return reply
+            }
+            if AppleCalendarDraft.isRequested(by: text) {
+                appleCalendarDraft = AppleCalendarDraft(request: text)
+                let reply = "Review the event details before saving to Apple Calendar."
+                messages.append(ChatMessage(role: .assistant, content: reply))
+                return reply
+            }
             if let appRequest = AppLauncher.request(in: text) {
                 let reply: String
                 switch appRequest {

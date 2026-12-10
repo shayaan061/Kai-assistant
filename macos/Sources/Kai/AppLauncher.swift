@@ -190,8 +190,12 @@ enum AppLauncher {
         let running = try await NSWorkspace.shared.openApplication(at: app.url, configuration: options)
         if running.isHidden { running.unhide() }
         if NSWorkspace.shared.frontmostApplication?.processIdentifier != running.processIdentifier {
-            NSApp?.yieldActivation(to: running)
-            running.activate(from: .current, options: [])
+            if NSRunningApplication.current.isActive {
+                NSApp?.yieldActivation(to: running)
+                running.activate(from: .current, options: [])
+            } else {
+                running.activate()
+            }
         }
         for _ in 0..<20 {
             if hasForegroundWindow(running) || running.isTerminated { break }

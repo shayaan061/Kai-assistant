@@ -2,8 +2,8 @@
 set -eu
 
 cd "$(dirname "$0")"
-swift build -c release --disable-sandbox
-binary_dir=$(swift build -c release --disable-sandbox --show-bin-path)
+swift build -c release --disable-sandbox "$@"
+binary_dir=$(swift build -c release --disable-sandbox "$@" --show-bin-path)
 
 mkdir -p dist
 stage=$(mktemp -d "dist/.build-app.XXXXXX")

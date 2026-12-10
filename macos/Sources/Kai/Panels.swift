@@ -216,10 +216,11 @@ struct CallPanel: View {
     }
 }
 
-private struct PanelTitle: View {
+struct PanelTitle: View {
     let title: String
     let subtitle: String
     let symbol: String
+    @Environment(\.kaiPalette) private var palette
 
     init(_ title: String, subtitle: String, symbol: String) {
         self.title = title
@@ -230,10 +231,10 @@ private struct PanelTitle: View {
     var body: some View {
         HStack(spacing: 13) {
             Image(systemName: symbol)
-                .foregroundStyle(KaiStyle.accent)
+                .foregroundStyle(palette.accent)
                 .font(.title2.weight(.medium))
                 .frame(width: 43, height: 43)
-                .background(KaiStyle.accent.opacity(0.12), in: RoundedRectangle(cornerRadius: 11))
+                .background(palette.accent.opacity(0.12), in: RoundedRectangle(cornerRadius: 11))
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 3) {
                 Text(title).font(.title2.weight(.semibold))
@@ -244,7 +245,7 @@ private struct PanelTitle: View {
 }
 
 
-private struct PanelError: View {
+struct PanelError: View {
     let message: String?
 
     var body: some View {

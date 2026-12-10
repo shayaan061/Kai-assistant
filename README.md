@@ -33,6 +33,7 @@ Kai acts as a personal AI assistant that understands natural language commands a
   - ElevenLabs Agent for real-time voice conversation  
 - 🧠 Natural Language Understanding  
 - 🗂 Conversation history and local cross-chat memory
+- 🖥️ Native macOS app with quick chat, daily briefings, reminders, timers, and device controls
 - 🌐 Cloudflare Tunnel for secure webhooks  
 
 ---
@@ -148,10 +149,6 @@ Open the web app at `http://localhost:3000` and unlock it with your local passph
 
 Calendar shows upcoming events on your primary calendar and lets you create, edit timed events, and delete events. Contacts is read-only and searches Google Contacts by name, email, or phone. From chat, try **Show my calendar**, **Schedule a team meeting tomorrow at 3 PM**, or **Find Maya in my contacts**.
 
-On macOS, ask the native app to **Open Calculator** or **Close Calculator**, or name another installed app. Kai brings a window forward when opening. Closing asks macOS to quit the app and lets it show any save prompts. Under **App Launcher**, use **Browse Apps** for a bundle saved outside the standard application folders. Website launcher links use the native Kai app to open the requested application.
-
-Click **Kai** in the macOS menu bar while the app is running to open quick chat below the notch. The panel uses the same account, selected model, and chat as the main window. Press **Return** to send, **Shift-Return** for a new line, or **Escape** to hide the panel.
-
 ### Sending messages
 
 Sign in with Google in the website or Mac app. The Mac app opens the system browser for approval and shows a one-time code. Local unlock remains available as an offline option. Google and local sign-ins use separate chat profiles.
@@ -175,11 +172,37 @@ For a public deployment, use HTTPS, set `DJANGO_SECURE_COOKIES=1`, restrict `DJA
 
 ### Native macOS app
 
-The SwiftUI app shares the local web server, its SQLite chats and memory, and the existing model connections. Keep the Django and Next.js servers running, then build and launch Kai from the repository root.
+Kai requires macOS 15 or later. The native app shares the local servers, chats, memory, and model connections with the web app. Start Django and Next.js as described in [Local setup](#local-setup) before signing in with Google or your local passphrase. The desktop app saves its own model selection.
+
+Build and launch Kai from the repository root.
 
 ```sh
 ./macos/build-app.sh
 open macos/dist/Kai.app
 ```
 
-SwiftUI requires macOS 15 or later. Sign in with the same local passphrase. Google sign-in and calendar workflows are available through **Open Web Integrations** in the app’s toolbar. The desktop app retains its own local model selection.
+To create a disk image, run `./macos/build-dmg.sh`. Open `macos/dist/Kai.dmg` and drag Kai to Applications. The image contains a universal desktop build for Apple silicon and Intel Macs. Chat still uses the separately configured local servers.
+
+#### Notch and desktop controls
+
+Hover near the camera or click **Kai** in the menu bar to open **Controls**. The panel expands from the camera area and closes when you click outside it or press **Escape**. Opening and closing respect macOS Reduce Motion.
+
+- **Chat** uses the same account, model, and conversation as the main window. Press **Return** to send or **Shift-Return** for a new line.
+- **Sound** switches the Mac’s default output and input devices. Each row has a separate mute button when the device supports it. The microphone gain slider starts at 1%.
+- **Now Playing** shows apps with active audio output. Select a player from the tile’s menu. Kai supports direct playback commands for Music, Spotify, VLC, and QuickTime. Choose **Use Mac media keys** to let macOS route playback commands. Kai may ask for Accessibility access for that mode.
+- **YouTube timeline** scrubs the current video. Select the browser playing YouTube, make the video tab active, and click **Show timeline**. This uses direct browser access and requires **Allow JavaScript from Apple Events** in Safari, Chrome, Brave, or Edge.
+- **App Launcher** handles chat commands like “Open Calculator” and “Close Calculator.” Choose **Browse Apps** to find an app outside the standard application folders. Closing an app lets macOS show any save prompts.
+
+#### Daily briefing, reminders, and timers
+
+Open **Today** inside the notch or ask “What’s my day looking like?” Kai shows upcoming Apple Calendar events, due tasks from Apple Reminders, and Kai reminders and timers. Grant Calendar and Reminders access when prompted to include those entries.
+
+- **“Remind me to follow up tomorrow at 10 AM.”** Schedules a local macOS notification.
+- **“Set a 25-minute focus timer.”** Starts a countdown in **Today** and schedules a notification.
+- **“Schedule an event on my Mac calendar.”** Opens a draft to review before saving the event to Apple Calendar.
+
+Allow Kai notifications for reminder and timer alerts. macOS can deliver them after you close chat.
+
+#### Appearance
+
+Open **Kai → Settings** or press **⌘,**. **Black** is the default. Choose **Custom** to set the background and accent colors for the main window and notch. The app saves your choices on this Mac. The web app has its own appearance.
